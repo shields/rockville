@@ -16,7 +16,7 @@
 # copied onto a distroless runtime. cc-debian13 provides glibc and libstdc++,
 # which the native wheels (pycryptodome, aiohttp, paho-mqtt) need. Digests pin
 # the exact images and are kept current by Renovate.
-FROM ghcr.io/astral-sh/uv:0.13.16-trixie-slim@sha256:dce01d925737ef4d4b47b0dcc31b52ab149f15210e4a464eaff21294e1475401 AS build
+FROM ghcr.io/astral-sh/uv:0.13.17-trixie-slim@sha256:9de07888e993e24d9f47cae57e3c292e8abdc4f03821a64a30b24d6a964e6950 AS build
 ENV UV_PYTHON_INSTALL_DIR=/python \
     UV_PYTHON_PREFERENCE=only-managed \
     UV_COMPILE_BYTECODE=1 \
