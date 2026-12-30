@@ -146,6 +146,12 @@ When `metrics` is configured, rockville serves on that port:
 - `/` — a live status page that updates over Server-Sent Events.
 - `/healthz` — a liveness check.
 
+The status page shows battery and consumable life remaining. Expand a vacuum for
+its device ID and raw MQTT payloads. A successful poll advances the UTC
+timestamp even when no values change. A failed poll or offline vacuum leaves the
+last readings marked **Cached**. If the browser loses its stream, a warning
+stays visible until a fresh snapshot arrives.
+
 Alongside the operational metrics (MQTT/Roborock connectivity, message and poll
 counters, `rockville_auth_error`), each poll mirrors the device telemetry into
 gauges so it can be graphed and alerted on:
