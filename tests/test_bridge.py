@@ -253,7 +253,6 @@ async def test_update_connection_local_cloud_offline():
     assert bridge._state["vac"]["connection"] == "offline"
     assert bridge._state["vac"]["availability"] == "offline"
 
-    # an identical update produces no change and skips notifying
     await bridge._update_connection(device_of(bridge))
     assert bridge._state["vac"]["connection"] == "offline"
 
@@ -361,6 +360,24 @@ async def test_poll_loop_one_iteration_publishes():
         )
         == 123.0
     )
+
+
+async def test_dashboard_tracks_successful_polls_even_when_values_repeat() -> None:
+    handle = FakeHandle()
+    bridge, _ = build_bridge(handle=handle)
+    times = iter([123.0, 456.0])
+    bridge._clock = lambda: next(times)
+    device = device_of(bridge)
+    await bridge._poll_once(device)
+    handle._refresh_error = RoborockException("unavailable")
+    await bridge._poll_once(device)
+    cached = bridge._status().devices[0]
+    assert cached.poll_failed and cached.last_poll == 123.0
+    handle._refresh_error = None
+    await bridge._poll_once(device)
+    fresh = bridge._status().devices[0]
+    assert not fresh.poll_failed and fresh.last_poll == 456.0
+    assert cached.payloads == fresh.payloads
 
 
 async def test_poll_loop_handles_refresh_error():

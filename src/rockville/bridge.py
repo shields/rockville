@@ -98,6 +98,8 @@ class Bridge:
         # so a change can remove the stale series (see _set_current).
         self._last_state: dict[str, str] = {}
         self._last_dock: dict[str, str] = {}
+        self._last_poll: dict[str, float] = {}
+        self._poll_failed: set[str] = set()
         self._client: aiomqtt.Client | None = None
         self._mqtt_connected = False
         self._stopping = False
@@ -297,20 +299,23 @@ class Bridge:
             try:
                 telemetry = await handle.refresh()
             except RoborockException as err:
+                self._poll_failed.add(device.name)
                 self._metrics.poll_errors.labels(device=device.name).inc()
                 _log.warning("poll failed", device=device.name, error=str(err))
             else:
                 await self._update_state(device, telemetry)
-                self._metrics.last_poll.labels(device=device.name).set(self._clock())
+                self._poll_failed.discard(device.name)
+                self._last_poll[device.name] = self._clock()
+                self._metrics.last_poll.labels(device=device.name).set(
+                    self._last_poll[device.name]
+                )
         await self._update_connection(device)
+        self._notify()
 
     async def _update_state(self, device: DeviceConfig, telemetry: Telemetry) -> None:
-        changed = False
         for suffix, value in convert.telemetry_payloads(telemetry).items():
-            changed = await self._set(device.name, suffix, value) or changed
+            await self._set(device.name, suffix, value)
         self._update_metrics(device.name, telemetry)
-        if changed:
-            self._notify()
 
     def _update_metrics(self, name: str, telemetry: Telemetry) -> None:
         """Mirror a telemetry snapshot into the device's Prometheus gauges.
@@ -388,23 +393,16 @@ class Bridge:
                 self._metrics.dock_state_info, self._last_dock, device.name
             )
         connection = "local" if local else "cloud" if online else "offline"
-        changed = await self._set(device.name, "connection", connection)
-        changed = (
-            await self._set(
-                device.name, "availability", convert.availability_payload(online=online)
-            )
-            or changed
+        await self._set(device.name, "connection", connection)
+        await self._set(
+            device.name, "availability", convert.availability_payload(online=online)
         )
-        if changed:
-            self._notify()
 
-    async def _set(self, name: str, suffix: str, value: str) -> bool:
+    async def _set(self, name: str, suffix: str, value: str) -> None:
         cache = self._state[name]
-        if cache.get(suffix) == value:
-            return False
-        cache[suffix] = value
-        await self._publish(name, suffix, value)
-        return True
+        if cache.get(suffix) != value:
+            cache[suffix] = value
+            await self._publish(name, suffix, value)
 
     async def _publish(self, name: str, suffix: str, value: str) -> None:
         client = self._client
@@ -434,6 +432,8 @@ class Bridge:
             online=handle.online if handle is not None else False,
             local=handle.local if handle is not None else False,
             payloads=dict(self._state[device.name]),
+            last_poll=self._last_poll.get(device.name),
+            poll_failed=device.name in self._poll_failed,
         )
 
     def _status(self) -> StatusData:

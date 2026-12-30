@@ -14,6 +14,8 @@
 
 """Tests for status-page rendering."""
 
+from dataclasses import replace
+
 from rockville import status_page
 from rockville.status_page import DeviceStatus, StatusData
 
@@ -87,3 +89,45 @@ def test_full_page_includes_event_source_and_escapes():
     assert "d&amp;1" in page
     assert "&lt;b&gt;hi&lt;/b&gt;" in page
     assert "<b>hi</b>" not in page
+
+
+def test_gauges_and_faults_preserve_raw_values() -> None:
+    vac = DeviceStatus(
+        name="Room",
+        duid="demo",
+        present=True,
+        online=True,
+        local=True,
+        last_poll=0,
+        payloads={
+            "battery": "0",
+            "consumable/main_brush": '{"percent":100}',
+            "error": '{"code":4,"name":"<stuck>"}',
+        },
+    )
+    content = status_page.render_status_content(make_status(devices=[vac]))
+    assert '<a href="#vac-0">Room</a> · &lt;stuck&gt; (4)' in content
+    assert 'value="0" aria-label="Battery"' in content
+    assert 'value="100" aria-label="Main brush left"' in content
+    assert "1970-01-01 00:00:00 UTC" in content
+    assert "{&quot;percent&quot;:100}" in content
+
+
+def test_last_reading_survives_an_unsuccessful_poll() -> None:
+    vac = DeviceStatus(
+        name="Room",
+        duid="demo",
+        present=True,
+        online=True,
+        local=True,
+        payloads={"state": "idle", "error": '{"code":0}'},
+    )
+    assert "Needs attention" not in status_page.render_status_content(
+        make_status(devices=[vac])
+    )
+    failed = status_page.render_status_content(
+        make_status(devices=[replace(vac, poll_failed=True)])
+    )
+    assert "Poll failed" in failed
+    assert "Cached</span> idle" in failed
+    assert "<meter" not in failed
